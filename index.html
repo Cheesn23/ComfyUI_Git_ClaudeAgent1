@@ -48,6 +48,7 @@ button,input,select,label.btn{font:inherit;color:inherit}
  <symbol id="i-stepf" viewBox="0 0 24 24"><path d="M17 6v12"/><path d="M6 6l8 6-8 6z" fill="currentColor"/></symbol>
  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 11v9h14v-9"/></symbol>
+ <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12M8 11l4 4 4-4"/><path d="M4 19h16"/></symbol>
 </svg>
 
 <div id="app">
@@ -293,7 +294,7 @@ ul.store{margin:0;padding-left:18px;font-size:.9rem}ul.store li{margin:4px 0}
       <li><b>Kürzen:</b> Einen Clip antippen. Die goldenen Griffe an Anfang und Ende ziehen. Oder die weiße Linie an die Stelle schieben und „Anfang hier“ bzw. „Ende hier“ tippen.</li>
       <li><b>Sortieren und trennen:</b> „Links“ und „Rechts“ schieben den Clip. „Trennen“ schneidet ihn an der weißen Linie in zwei Teile – den Teil, den du nicht willst, dann löschen.</li>
       <li><b>Ansehen:</b> Oben „Film“ wählen und abspielen – alles läuft hintereinander, so wie es später aussieht.</li>
-      <li><b>Fertig machen:</b> „Film erstellen“, Format wählen, „Los geht's“. Danach „Speichern“ – am iPhone im Teilen-Menü „Video sichern“, dann ist der Film in Fotos.</li>
+      <li><b>Fertig machen:</b> „Film erstellen“, Format wählen, „Los geht's“. Dann speichern: am iPhone „In Fotos sichern“ und im Teilen-Menü „Video sichern“ – der Film ist in der Fotos-App. Am Android-Handy „Herunterladen“ – der Film liegt im Ordner „Download“ und in der Galerie.</li>
     </ol>
   </div>
   <div class="panel"><h2>Tipps</h2>
@@ -313,7 +314,7 @@ ul.store{margin:0;padding-left:18px;font-size:.9rem}ul.store li{margin:4px 0}
       <li>Während des Exports ClipForge im Vordergrund lassen – im Hintergrund hält das Gerät an.</li>
       <li>HDR-Videos vom iPhone können im Film etwas blasser aussehen.</li>
       <li>Ein Projekt merkt sich den Schnitt, nicht die Videos.</li>
-      <li>Wer ClipForge über einen geteilten Claude-Link ohne eigenes Konto öffnet, kann den Film nicht speichern – dafür ClipForge als eigene Webseite öffnen.</li>
+      <li>Über einen geteilten Claude-Link ohne eigenes Konto ist Speichern gesperrt. Dann ClipForge direkt im Browser öffnen: <a data-home href="#">ClipForge im Browser</a></li>
     </ul>
   </div>
   <div class="panel"><h2>Am Rechner</h2>
@@ -329,6 +330,7 @@ ul.store{margin:0;padding-left:18px;font-size:.9rem}ul.store li{margin:4px 0}
     <p class="small muted">Videos lassen sich am Rechner auch in die Vorschau ziehen.</p>
   </div>
   <div class="panel"><h2>Über</h2>
+    <p class="small">Im Browser (iPhone, Android, Rechner – ohne Claude, ohne App): <a data-home href="#">ClipForge im Browser</a></p>
     <p class="small muted">ClipForge <span data-ver>1</span> · OUT OF ORDER. Rechnet komplett auf dem Gerät mit Mediabunny <span data-mbver>1</span> (MPL-2.0) und einem AAC-Encoder auf Basis von libavcodec (LGPL-2.1). Verwandt: VideoCutter WEB (ein Video mit Filtern und Text) und VideoCutterMaster am Rechner.</p>
   </div>
 </section>
@@ -370,6 +372,8 @@ body.busy #stage{cursor:progress}
 .prow{display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-variant-numeric:tabular-nums}
 .prow b{font:400 1.3rem var(--f-display);color:var(--gold)}
 #sh-done .row,#sh-run .btn,#sh-done .btn{margin-top:8px}
+#dlgB a.btn{text-decoration:none;margin-top:6px}
+.help a{color:var(--gold);overflow-wrap:anywhere}
 #sh-done .row .btn{flex:1}
 #dlg .box{max-width:460px}
 #dlg h3{margin:0 0 8px;font:400 1.3rem var(--f-display);color:var(--gold);letter-spacing:.03em}
@@ -401,6 +405,8 @@ ul.steps li.ok b{color:var(--ok)}ul.steps li.no b{color:var(--bad)}
       <div class="live"><video id="resVid" controls playsinline></video></div>
       <p id="resInfo" class="small muted"></p>
       <button type="button" id="resSave" class="btn gold big wide"><svg class="ic"><use href="#i-save"></use></svg>Speichern</button>
+      <button type="button" id="resSave2" class="btn wide" hidden><svg class="ic"><use href="#i-down"></use></svg>Als Datei laden</button>
+      <p id="resMsg" class="warn" role="status"></p>
       <p id="resHint" class="hint"></p>
       <div class="row"><button type="button" id="resAgain" class="btn">Neu erstellen</button><button type="button" id="resClose" class="btn">Fertig</button></div>
     </div>
@@ -3858,7 +3864,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 "use strict";
 
 /* ============================ 1 KONFIG ============================ */
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const TOOL = "ClipForge";
 const MBVER = "1.66.5";
 const C = {
@@ -3905,6 +3911,11 @@ const LABEL = {
 };
 const KEYS = { settings: "clipforge.settings", project: "clipforge.project", log: "clipforge.log" };
 const MB = window.Mediabunny || null;
+/* Öffentliche Adresse ohne Claude – dort geht Speichern auf iPhone und Android */
+const HOME_URL = "https://raw.githack.com/Cheesn23/ComfyUI_Git_ClaudeAgent1/clipforge/index.html";
+const UA = navigator.userAgent || "";
+const IS_IOS = /iPad|iPhone|iPod/.test(UA) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const IS_ANDROID = /Android/i.test(UA);
 let SET = Object.assign({}, DEFAULTS);
 let CAPS = { checked: false, vcodecs: [] };
 let AAC_REGISTERED = false;
@@ -5217,63 +5228,95 @@ function initDownloads() {
     UI.renderCaps();
   });
 }
-function saveWayText() {
-  if (SAVE.dl) return "über Claude (Teilen-Menü bzw. Download)";
-  if (CAPS.artifact) return SAVE.state === "pending" ? "wird geprüft …" : "in dieser Claude-Ansicht gesperrt";
-  if (CAPS.share && matchMedia("(pointer:coarse)").matches) return "Teilen-Menü (z. B. „Video sichern“)";
-  return "Download";
-}
 function mimeFor(name) {
   const e = String(name).split(".").pop().toLowerCase();
   return { mp4: "video/mp4", webm: "video/webm", json: "application/json", txt: "text/plain" }[e] || "application/octet-stream";
 }
-/* Ohne await vor navigator.share – das Teilen-Menü braucht die frische Berührung. */
-function saveBlob(blob, filename) {
-  if (SAVE.dl) {
-    return SAVE.dl.save({ filename, data: blob }).then(r => ({ ok: true, how: "claude", status: r && r.status }), e => {
-      const code = e && e.code;
-      const msg = {
-        declined: "Speichern abgelehnt.",
-        too_large: "Datei ist für diesen Weg zu groß – mit 720p nochmal erstellen.",
-        rate_limited: "Kurz warten und nochmal tippen.",
-        host_unavailable: "Diese App kann keine Dateien speichern – im Browser oder am Rechner öffnen.",
-        rejected_extension: "Dieses Dateiformat lässt Claude nicht zu."
-      }[code] || ("Speichern nicht möglich (" + (code || errText(e)) + ").");
-      return { ok: false, code, msg };
-    });
-  }
-  if (CAPS.artifact) {
-    return Promise.resolve({ ok: false, code: "gesperrt",
-      msg: "In dieser Ansicht ist Speichern gesperrt (Gast-Link). ClipForge über einen eigenen Link öffnen – siehe Hilfe." });
-  }
-  const file = new File([blob], filename, { type: blob.type || mimeFor(filename) });
-  const touch = matchMedia("(pointer:coarse)").matches;
-  if (touch && navigator.canShare && navigator.share) {
-    let ok = false;
-    try { ok = navigator.canShare({ files: [file] }); } catch (e) { ok = false; }
-    if (ok) {
-      return navigator.share({ files: [file], title: filename }).then(() => ({ ok: true, how: "share" }), e => {
-        if (e && e.name === "AbortError") return { ok: false, code: "abort", msg: "Teilen abgebrochen." };
-        return anchorDownload(blob, filename);
-      });
-    }
-  }
-  return Promise.resolve(anchorDownload(blob, filename));
+function shareFilesOk(type) {
+  try {
+    const ext = type === "video/webm" ? "webm" : type === "video/mp4" ? "mp4" : "bin";
+    return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array([0])], "t." + ext, { type })] }));
+  } catch (e) { return false; }
 }
-function anchorDownload(blob, filename) {
+function claudeSave(blob, filename) {
+  return SAVE.dl.save({ filename, data: blob }).then(r => ({ ok: true, how: "claude", status: r && r.status }), e => {
+    const code = e && e.code;
+    const msg = {
+      declined: "Speichern abgelehnt.",
+      too_large: "Datei ist für diesen Weg zu groß – mit 720p nochmal erstellen.",
+      rate_limited: "Kurz warten und nochmal tippen.",
+      host_unavailable: "Diese App kann keine Dateien speichern – ClipForge im Browser öffnen.",
+      rejected_extension: "Dieses Dateiformat lässt Claude nicht zu."
+    }[code] || ("Speichern nicht möglich (" + (code || errText(e)) + ").");
+    return { ok: false, code, msg };
+  });
+}
+/* Teilen-Menü mit NUR der Datei (ohne Titel/Text, sonst fehlt am iPhone „Video sichern“).
+   Muss direkt im Tipp laufen – kein await davor. */
+function shareFile(blob, filename) {
+  const file = new File([blob], filename, { type: blob.type || mimeFor(filename) });
+  let can = false;
+  try { can = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) { can = false; }
+  if (!can) return Promise.resolve({ ok: false, code: "noshare", msg: "Dieser Browser kann die Datei nicht ans Teilen-Menü geben." });
+  let p;
+  try { p = navigator.share({ files: [file] }); }
+  catch (e) { return Promise.resolve({ ok: false, code: "sharefail", msg: errText(e) }); }
+  return Promise.resolve(p).then(() => ({ ok: true, how: "share" }), e => (e && e.name === "AbortError")
+    ? { ok: false, code: "abort", msg: "Abgebrochen – nochmal tippen geht." }
+    : { ok: false, code: "sharefail", msg: errText(e) });
+}
+function downloadFile(blob, filename) {
   try {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = filename;
     a.rel = "noopener";
+    a.style.display = "none";
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 120000);
     return { ok: true, how: "download" };
   } catch (e) {
     return { ok: false, code: "download", msg: "Download nicht möglich: " + errText(e) };
   }
+}
+/* Welche Speicher-Knöpfe es gibt – je nach Gerät und Ansicht. p = Hauptknopf, s = zweiter Weg. */
+function saveModes(type) {
+  if (SAVE.dl) return { p: { id: "claude", label: "Speichern" }, s: null,
+    hint: IS_IOS ? "Öffnet das Teilen-Menü – dort „Video sichern“ wählen." : "Speichert die Datei über Claude." };
+  if (CAPS.artifact) return { p: { id: "locked", label: "Speichern" }, s: null,
+    hint: "In dieser Claude-Ansicht ist Speichern gesperrt – ClipForge direkt im Browser öffnen, dort geht es." };
+  const share = shareFilesOk(type || "video/mp4");
+  if (IS_IOS) {
+    return share
+      ? { p: { id: "share", label: "In Fotos sichern" }, s: { id: "download", label: "Als Datei laden" },
+        hint: "Im Teilen-Menü „Video sichern“ tippen – dann ist der Film in der Fotos-App. „Als Datei laden“ legt ihn in der Dateien-App unter Downloads ab." }
+      : { p: { id: "download", label: "Als Datei laden" }, s: null,
+        hint: "Der Film landet in der Dateien-App unter Downloads – dort antippen, teilen, „Video sichern“." };
+  }
+  if (IS_ANDROID) {
+    return { p: { id: "download", label: "Herunterladen" }, s: share ? { id: "share", label: "Teilen" } : null,
+      hint: "Der Film landet im Ordner „Download“ – in der Galerie unter Download. „Teilen“ schickt ihn direkt an eine App." };
+  }
+  return { p: { id: "download", label: "Herunterladen" }, s: share ? { id: "share", label: "Teilen" } : null,
+    hint: "Der Film landet im Download-Ordner." };
+}
+function saveVia(mode, blob, filename) {
+  if (mode === "claude") return claudeSave(blob, filename);
+  if (mode === "locked") return Promise.resolve({ ok: false, code: "gesperrt", msg: "In dieser Ansicht ist Speichern gesperrt." });
+  if (mode === "share") return shareFile(blob, filename);
+  return Promise.resolve(downloadFile(blob, filename));
+}
+/* Kleine Dateien (Projekt, Log): über Claude oder als Download – das klappt auf allen Geräten. */
+function saveBlob(blob, filename) {
+  const m = saveModes(blob.type || mimeFor(filename));
+  return saveVia(m.p.id === "claude" || m.p.id === "locked" ? m.p.id : "download", blob, filename);
+}
+function saveWayText() {
+  const m = saveModes("video/mp4");
+  if (m.p.id === "locked") return SAVE.state === "pending" ? "wird geprüft …" : "in dieser Claude-Ansicht gesperrt – im Browser öffnen";
+  return m.p.label + (m.s ? " oder " + m.s.label : "");
 }
 
 /* ============================ 7 OBERFLÄCHE ============================ */
@@ -5726,9 +5769,7 @@ function startExport() {
     rv.src = SH.url;
     $("resInfo").textContent = fmtMB(blob.size) + " · " + plan.W + "×" + plan.H + " · " + fmtLen(plan.totalSec) + " · " + ch.ext.toUpperCase() +
       " · fertig in " + fmtLen(secs);
-    $("resHint").textContent = SAVE.dl ? "Speichern öffnet am iPhone das Teilen-Menü – dort „Video sichern“ wählen."
-      : CAPS.artifact ? "In dieser Ansicht ist Speichern gesperrt – ClipForge über einen eigenen Link öffnen (siehe Hilfe)."
-        : CAPS.share && matchMedia("(pointer:coarse)").matches ? "Speichern öffnet das Teilen-Menü – dort „Video sichern“ wählen." : "Speichern lädt die Datei herunter.";
+    renderSaveButtons();
     UI.status("Film fertig: " + fmtMB(blob.size));
     logger.info("Film fertig: " + fmtMB(blob.size) + ", " + plan.W + "×" + plan.H + ", " + fmtLen(plan.totalSec) + " in " + secs.toFixed(1) + " s");
   });
@@ -5737,23 +5778,51 @@ function saveLocked() {
   logger.warn("Speichern in dieser Ansicht gesperrt (Claude gibt Downloads nur dem Besitzer frei).");
   return dialog({ title: "Speichern geht hier nicht",
     html: "<p>Diese Claude-Ansicht erlaubt Gästen kein Speichern. Schneiden und Ansehen klappt, nur der fertige Film kann hier nicht aufs Gerät.</p>" +
-      '<p class="hint">Lösung: ClipForge als eigene Webseite öffnen (Hilfe → Grenzen) oder im eigenen Claude-Konto.</p>' });
+      '<p class="hint">Lösung: ClipForge direkt im Browser öffnen – dort geht Speichern auf iPhone und Android.</p>' +
+      '<p><a class="btn gold wide" href="' + esc(HOME_URL) + '" target="_blank" rel="noopener">ClipForge im Browser öffnen</a></p>' +
+      '<p class="small muted mono">' + esc(HOME_URL) + "</p>" });
 }
-function saveFilm() {
+function renderSaveButtons() {
+  const m = saveModes(SH.blob ? SH.blob.type : "video/mp4");
+  SH.modes = m;
+  $("resSave").innerHTML = SVG(m.p.id === "download" ? "down" : "save") + esc(m.p.label);
+  const b2 = $("resSave2");
+  if (m.s) { b2.hidden = false; b2.innerHTML = SVG(m.s.id === "download" ? "down" : "save") + esc(m.s.label); }
+  else b2.hidden = true;
+  $("resHint").textContent = m.hint;
+  $("resMsg").textContent = "";
+}
+/* which: 1 = Hauptknopf, 2 = zweiter Weg. Läuft synchron im Tipp (Teilen-Menü braucht die frische Berührung). */
+function saveFilm(which) {
   if (!SH.blob) return;
-  const p = saveBlob(SH.blob, SH.name);
-  p.then(r => {
-    if (r.ok) { UI.toast(r.how === "download" ? "Download gestartet" : "Gespeichert"); logger.info("Film übergeben (" + r.how + "): " + SH.name); }
-    else if (r.code === "declined" || r.code === "abort") UI.toast(r.msg);
+  const m = SH.modes || saveModes(SH.blob.type);
+  const mode = which === 2 && m.s ? m.s.id : m.p.id;
+  saveVia(mode, SH.blob, SH.name).then(r => {
+    if (r.ok) {
+      UI.toast(r.how === "download"
+        ? (IS_IOS ? "Gespeichert: Dateien-App → Downloads" : IS_ANDROID ? "Download gestartet – Ordner „Download“" : "Download gestartet")
+        : r.how === "share" ? "Erledigt" : "Gespeichert");
+      logger.info("Film übergeben (" + r.how + "): " + SH.name + ", " + fmtMB(SH.blob.size));
+      $("resMsg").textContent = "";
+    } else if (r.code === "abort" || r.code === "declined") UI.toast(r.msg);
     else if (r.code === "gesperrt") saveLocked();
-    else fail("EC03", r.msg, null, "Der Film bleibt hier, bis du das Fenster schließt – nochmal versuchen geht.");
+    else if (r.code === "noshare" || r.code === "sharefail") {
+      logger.warn("Teilen-Menü ging nicht auf: " + r.msg);
+      const dl = { id: "download", label: IS_IOS ? "Als Datei laden" : "Herunterladen" };
+      SH.modes = Object.assign({}, m, { s: dl });
+      const b2 = $("resSave2");
+      b2.hidden = false;
+      b2.innerHTML = SVG("down") + esc(dl.label);
+      $("resMsg").textContent = "Das Teilen-Menü ging nicht auf. Tippe auf „" + dl.label + "“ – das klappt immer.";
+    } else fail("EC03", r.msg, null, "Der Film bleibt hier, bis du das Fenster schließt – nochmal versuchen geht.");
   });
 }
 function initSheet() {
   $("shClose").addEventListener("click", closeSheet);
   $("shStart").addEventListener("click", startExport);
   $("expStop").addEventListener("click", () => { if (JOB.running) JOB.cancel = true; });
-  $("resSave").addEventListener("click", saveFilm);
+  $("resSave").addEventListener("click", () => saveFilm(1));
+  $("resSave2").addEventListener("click", () => saveFilm(2));
   $("resAgain").addEventListener("click", () => { dropResult(); SH.state = "opts"; renderSheet(); planInfo(); });
   $("resClose").addEventListener("click", closeSheet);
 }
@@ -5788,7 +5857,7 @@ function initLogs() {
   });
   $("logSave").addEventListener("click", () => {
     saveBlob(new Blob([logText("alle")], { type: "text/plain" }), TOOL + "_Log_" + stamp() + ".txt").then(r => {
-      if (r.ok) UI.toast("Log übergeben"); else if (r.code === "gesperrt") saveLocked();
+      if (r.ok) UI.toast(IS_IOS ? "Gespeichert: Dateien-App → Downloads" : "Log heruntergeladen"); else if (r.code === "gesperrt") saveLocked();
       else if (r.code !== "declined" && r.code !== "abort") fail("EC03", r.msg); else UI.toast(r.msg);
     });
   });
@@ -5865,7 +5934,7 @@ function initSettings() {
   $("projSave").addEventListener("click", () => {
     if (!P.clips.length) { UI.toast("Noch keine Clips im Projekt"); return; }
     saveBlob(new Blob([JSON.stringify(projectData(), null, 1)], { type: "application/json" }), TOOL + "_Projekt_" + stamp() + ".json").then(r => {
-      if (r.ok) UI.toast("Projekt übergeben"); else if (r.code === "gesperrt") saveLocked();
+      if (r.ok) UI.toast(IS_IOS ? "Gespeichert: Dateien-App → Downloads" : "Projekt heruntergeladen"); else if (r.code === "gesperrt") saveLocked();
       else if (r.code !== "declined" && r.code !== "abort") fail("EC03", r.msg); else UI.toast(r.msg);
     });
   });
@@ -6148,6 +6217,7 @@ function start() {
   PENDING = migrateProject(readJSON(KEYS.project));
   document.querySelectorAll("[data-ver]").forEach(e => { e.textContent = VERSION; });
   document.querySelectorAll("[data-mbver]").forEach(e => { e.textContent = MBVER; });
+  document.querySelectorAll("a[data-home]").forEach(a => { a.href = HOME_URL; a.textContent = HOME_URL.replace(/^https:\/\//, ""); });
   document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
   PV.v = $("pvv"); PV.cv = $("pv"); PV.ctx = PV.cv.getContext("2d", { alpha: false });
   const v = PV.v;
@@ -6174,6 +6244,7 @@ function start() {
   refreshAll();
   logger.info(TOOL + " " + VERSION + " gestartet.");
   logger.debug("Browser: " + navigator.userAgent);
+  logger.info("Gerät: " + (IS_IOS ? "iPhone/iPad" : IS_ANDROID ? "Android" : "Rechner") + (CAPS.artifact ? " (in Claude)" : ""));
   initDownloads();
   detectCaps().then(c => {
     CAPS = c;
@@ -6204,7 +6275,7 @@ function start() {
     select, opSplit, opMove, opMute, opRemove, setIn, setOut, undo, redo, pvShow,
     clips: () => P.clips.map(c => ({ name: c.name, in: c.in, out: c.out, muted: c.muted, dur: c.info.dur, w: c.info.w, h: c.info.h })),
     log: f => logText(f), job: () => ({ running: JOB.running, name: JOB.name }), sheet: () => SH.state, exportState: () => ({ state: SH.state, size: SH.blob ? SH.blob.size : 0 }),
-    lastFilm: () => SH.blob
+    lastFilm: () => SH.blob, saveModes: () => saveModes("video/mp4"), device: () => ({ ios: IS_IOS, android: IS_ANDROID })
   };
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
