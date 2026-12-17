@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-mchyj07Nl3d9AYNPxzzgJ9dTYGEMe2mIhmtfgLppDMI=' 'sha256-zWssIBVNVpoGsY8+c0k9sOLVmyrkTdgxegRqhhPKUkY=' 'sha256-siQmWhfk1RGKqRyG+4tw41ltVr9mvSFQnCbc3HMxG1o='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vyzsdkisnhxbsehlmmaa.supabase.co; connect-src 'self' https://vyzsdkisnhxbsehlmmaa.supabase.co wss://vyzsdkisnhxbsehlmmaa.supabase.co; frame-src https://www.youtube-nocookie.com https://open.spotify.com; media-src 'self' blob: https://vyzsdkisnhxbsehlmmaa.supabase.co; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-mchyj07Nl3d9AYNPxzzgJ9dTYGEMe2mIhmtfgLppDMI=' 'sha256-zWssIBVNVpoGsY8+c0k9sOLVmyrkTdgxegRqhhPKUkY=' 'sha256-mUhoNLafe+fDG+zLpFaQHiu9i7vx+ymsOxr+2K+T//s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vyzsdkisnhxbsehlmmaa.supabase.co; connect-src 'self' https://vyzsdkisnhxbsehlmmaa.supabase.co wss://vyzsdkisnhxbsehlmmaa.supabase.co; frame-src https://www.youtube-nocookie.com https://open.spotify.com; media-src 'self' blob: https://vyzsdkisnhxbsehlmmaa.supabase.co; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
 <meta name="description" content="Kultnetz – das Netz von damals: Profil selbst gestalten, Gästebuch, Freunde, Shouts, Fotos, Blog und Clubs. Für alle, am Handy und am Rechner.">
@@ -518,9 +518,12 @@ function isOnline(p) { return !!(p && p.last_seen && Date.now() - new Date(p.las
 function errText(e) { return (e && (e.userMsg || e.message)) || String(e || "Unbekannter Fehler"); }
 function kErr(code, msg, cause) { const e = new Error(msg); e.code = code; e.userMsg = msg; e.cause = cause; return e; }
 function nameOf(p) { return p ? (p.display_name || p.username || "?") : "?"; }
+/* Link zum Teilen: eigene Pages-Adresse, sonst die Adresse, unter der die Seite gerade läuft */
 function siteBase() {
-  const b = CFG.siteUrl || (location.origin + location.pathname);
-  return b.replace(/#.*$/, "");
+  const here = location.origin + location.pathname;
+  const web = /^https?:$/.test(location.protocol) && !IN_CLAUDE && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(HOST);
+  const b = CFG.pagesUrl || (web ? here : "") || CFG.siteUrl || here;
+  return b.replace(/[?#].*$/, "");
 }
 function profileLink(u) { return siteBase() + "#/u/" + encodeURIComponent(u); }
 function copyText(t) {
@@ -542,6 +545,31 @@ function downloadBlob(blob, name) {
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     return true;
   } catch (e) { logger.warn("Download nicht möglich: " + errText(e)); return false; }
+}
+/* Text speichern: Download – im iPhone-App-Modus über „Teilen“ – und wo beides nicht geht
+   (Vorschau in Claude) ein Fenster zum Kopieren. Rückgabe: true = Datei, "dlg" = Fenster, false = nichts */
+async function saveText(text, name, type) {
+  type = type || "text/plain";
+  if (!IN_CLAUDE && IS_IOS && STANDALONE && navigator.canShare && window.File) {
+    try {
+      const file = new File([text], name, { type });
+      if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; }
+    } catch (e) {
+      if (e && e.name === "AbortError") return false;
+      logger.warn("Teilen ging nicht: " + errText(e));
+    }
+  }
+  if (!IN_CLAUDE && downloadBlob(new Blob([text], { type }), name)) return true;
+  await dialog({
+    title: "Inhalt kopieren",
+    html: '<p class="small">' + (IN_CLAUDE ? "In der Vorschau in Claude sind Downloads gesperrt." : "Download ging nicht.") +
+      " Hier ist der Inhalt von <b>" + esc(name) + '</b> zum Kopieren:</p><textarea class="in mono" rows="10" readonly id="saveTxt" spellcheck="false"></textarea>',
+    onOpen: (b) => { const t = b.querySelector("#saveTxt"); t.value = text; t.addEventListener("focus", () => t.select()); },
+    buttons: [{ id: "copy", label: "Kopieren", cls: "gold" }, { id: "ok", label: "Schließen", cls: "ghost" }]
+  }).then(async (r) => {
+    if (r && r.id === "copy") { const ok = await copyText(text); toast(ok ? "Kopiert" : "Kopieren ging nicht – Text markieren und kopieren", !ok); }
+  });
+  return "dlg";
 }
 function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function uniq(a) { return Array.from(new Set(a)); }
@@ -3660,9 +3688,10 @@ ACT.newCode = async () => {
 };
 ACT.exportData = async () => {
   const data = await busy(() => API.exportMine());
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const name = "Kultnetz_" + S.me.username + "_" + new Date().toISOString().slice(0, 10) + ".json";
-  if (downloadBlob(blob, name)) { toast(IS_IOS ? "Gespeichert: Dateien-App → Downloads" : "Download gestartet"); logger.info("Datenexport: " + name); }
+  const r = await saveText(JSON.stringify(data, null, 2), name, "application/json");
+  if (r === true) toast(IS_IOS && !STANDALONE ? "Gespeichert: Dateien-App → Downloads" : "Gespeichert");
+  if (r) logger.info("Datenexport: " + name + (r === "dlg" ? " (zum Kopieren angezeigt)" : ""));
 };
 ACT.deleteAccount = async () => {
   const pw = await promptDlg({ title: "Konto löschen", text: "Dein Profil, Gästebuch, Shouts, Fotos, Blog, Nachrichten und Clubs werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.", label: "Zur Bestätigung dein Passwort", type: "password", ac: "current-password", ok: "Endgültig löschen", danger: true });
@@ -3719,7 +3748,7 @@ RENDER.logs = async (seq) => {
   LOGVIEW.el = box;
 };
 ACT.logCopy = async () => { const ok = await copyText(logText()); toast(ok ? "Log kopiert" : "Kopieren ging nicht", !ok); };
-ACT.logSave = () => { if (downloadBlob(new Blob([APP + " " + VERSION + " (" + MODE + ")\n" + UA + "\n\n" + logText()], { type: "text/plain" }), "Kultnetz_Log_" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".txt")) toast("Log gespeichert"); };
+ACT.logSave = async () => { if ((await saveText(APP + " " + VERSION + " (" + MODE + ")\n" + UA + "\n\n" + logText(), "Kultnetz_Log_" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".txt")) === true) toast("Log gespeichert"); };
 ACT.logClear = () => { LOGBUF.length = 0; route(); };
 
 /* --- Hilfe ---------------------------------------------------------------- */
