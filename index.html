@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-mchyj07Nl3d9AYNPxzzgJ9dTYGEMe2mIhmtfgLppDMI=' 'sha256-zWssIBVNVpoGsY8+c0k9sOLVmyrkTdgxegRqhhPKUkY=' 'sha256-mUhoNLafe+fDG+zLpFaQHiu9i7vx+ymsOxr+2K+T//s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vyzsdkisnhxbsehlmmaa.supabase.co; connect-src 'self' https://vyzsdkisnhxbsehlmmaa.supabase.co wss://vyzsdkisnhxbsehlmmaa.supabase.co; frame-src https://www.youtube-nocookie.com https://open.spotify.com; media-src 'self' blob: https://vyzsdkisnhxbsehlmmaa.supabase.co; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-mchyj07Nl3d9AYNPxzzgJ9dTYGEMe2mIhmtfgLppDMI=' 'sha256-zWssIBVNVpoGsY8+c0k9sOLVmyrkTdgxegRqhhPKUkY=' 'sha256-/I0UuhuC5uHKwaiGO4fCboT6Hmr940bnP7Hw3wzT/fA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vyzsdkisnhxbsehlmmaa.supabase.co; connect-src 'self' https://vyzsdkisnhxbsehlmmaa.supabase.co wss://vyzsdkisnhxbsehlmmaa.supabase.co; frame-src https://www.youtube-nocookie.com https://open.spotify.com; media-src 'self' blob: https://vyzsdkisnhxbsehlmmaa.supabase.co; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
 <meta name="description" content="Kultnetz – das Netz von damals: Profil selbst gestalten, Gästebuch, Freunde, Shouts, Fotos, Blog und Clubs. Für alle, am Handy und am Rechner.">
@@ -193,6 +193,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--k-gold);vertical-
 .cmts .post{padding:8px 0}
 .compose{display:flex;flex-direction:column;gap:8px}
 .compose .row{justify-content:space-between}
+.compose .row.bbbar{justify-content:flex-start}
 .counter-chars{font-size:.74rem;color:var(--k-dim)}
 
 /* Nachrichten */
@@ -525,6 +526,8 @@ function siteBase() {
   const b = CFG.pagesUrl || (web ? here : "") || CFG.siteUrl || here;
   return b.replace(/[?#].*$/, "");
 }
+/* Fokus setzen nur, wenn das erlaubt ist: in fremden Rahmen (z. B. Vorschau in Claude) erst nach einer Berührung */
+function canFocus() { let framed = false; try { framed = window.top !== window.self; } catch (_) { framed = true; } return !(framed && navigator.userActivation && !navigator.userActivation.hasBeenActive); }
 function profileLink(u) { return siteBase() + "#/u/" + encodeURIComponent(u); }
 function copyText(t) {
   if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).then(() => true, () => fallbackCopy(t));
@@ -546,11 +549,33 @@ function downloadBlob(blob, name) {
     return true;
   } catch (e) { logger.warn("Download nicht möglich: " + errText(e)); return false; }
 }
-/* Text speichern: Download – im iPhone-App-Modus über „Teilen“ – und wo beides nicht geht
-   (Vorschau in Claude) ein Fenster zum Kopieren. Rückgabe: true = Datei, "dlg" = Fenster, false = nichts */
+/* Vorschau in Claude: Dateien nur über die Freigabe „downloads“ (window.claude.use) – null = nicht verfügbar */
+let claudeDl = null, claudeDlP = null;
+function inClaudeFrame() { return IN_CLAUDE || !!(window.claude && typeof window.claude.use === "function"); }
+function claudeDownloads(waitMs) {
+  const c = window.claude;
+  if (!c || typeof c.use !== "function") return Promise.resolve(null);
+  if (!claudeDlP) claudeDlP = Promise.resolve().then(() => c.use("downloads")).then((d) => (claudeDl = d || null), () => (claudeDl = null));
+  if (claudeDl) return Promise.resolve(claudeDl);
+  return Promise.race([claudeDlP, sleep(waitMs || 0).then(() => claudeDl)]);
+}
+/* Text speichern: Download – im iPhone-App-Modus über „Teilen“, in Claude über dessen Speichern-Frage –
+   und wo nichts davon geht, ein Fenster zum Kopieren. Rückgabe: true = Datei, "dlg" = Fenster, false = nichts */
 async function saveText(text, name, type) {
   type = type || "text/plain";
-  if (!IN_CLAUDE && IS_IOS && STANDALONE && navigator.canShare && window.File) {
+  const framed = inClaudeFrame();
+  if (framed) {
+    const dl = await claudeDownloads(3000);
+    if (dl) {
+      try { await dl.save({ filename: name, data: text }); return true; }
+      catch (e) {
+        const code = (e && e.code) || "";
+        if (code === "declined") return false;
+        if (code === "rate_limited") { toast("Es ist schon eine Speichern-Frage offen – kurz warten.", true); return false; }
+        logger.warn("Speichern in Claude ging nicht: " + (code || errText(e)));
+      }
+    }
+  } else if (IS_IOS && STANDALONE && navigator.canShare && window.File) {
     try {
       const file = new File([text], name, { type });
       if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; }
@@ -559,10 +584,10 @@ async function saveText(text, name, type) {
       logger.warn("Teilen ging nicht: " + errText(e));
     }
   }
-  if (!IN_CLAUDE && downloadBlob(new Blob([text], { type }), name)) return true;
+  if (!framed && downloadBlob(new Blob([text], { type }), name)) return true;
   await dialog({
     title: "Inhalt kopieren",
-    html: '<p class="small">' + (IN_CLAUDE ? "In der Vorschau in Claude sind Downloads gesperrt." : "Download ging nicht.") +
+    html: '<p class="small">' + (framed ? "Speichern geht in dieser Ansicht nicht." : "Download ging nicht.") +
       " Hier ist der Inhalt von <b>" + esc(name) + '</b> zum Kopieren:</p><textarea class="in mono" rows="10" readonly id="saveTxt" spellcheck="false"></textarea>',
     onOpen: (b) => { const t = b.querySelector("#saveTxt"); t.value = text; t.addEventListener("focus", () => t.select()); },
     buttons: [{ id: "copy", label: "Kopieren", cls: "gold" }, { id: "ok", label: "Schließen", cls: "ghost" }]
@@ -2133,7 +2158,7 @@ function isMine(uid) { return !!(S.me && uid === S.me.id); }
 function canMod() { return !!(S.me && S.me.is_admin); }
 function bbBar(target) {
   const tags = [["b", "<b>B</b>"], ["i", "<i>I</i>"], ["u", "<u>U</u>"], ["color=pink", "🎨"], ["glitter", "✨"], ["rainbow", "🌈"], ["center", "⇔"], ["marquee", "⇠"], ["quote", "❝"], ["spoiler", "🙈"]];
-  return '<div class="row" style="gap:4px;margin-bottom:6px">' + tags.map(([t, l]) => '<button type="button" class="btn ghost sm" data-act="bbins" data-t="' + esc(t) + '" data-target="' + esc(target) + '">' + l + "</button>").join("") +
+  return '<div class="row bbbar" style="gap:4px;margin-bottom:6px">' + tags.map(([t, l]) => '<button type="button" class="btn ghost sm" data-act="bbins" data-t="' + esc(t) + '" data-target="' + esc(target) + '">' + l + "</button>").join("") +
     '<button type="button" class="btn ghost sm" data-act="smileys" data-target="' + esc(target) + '">🙂</button></div>';
 }
 /* Beitrag (Shout, Club-Beitrag, Foto-/Blog-Kommentar) mit Respekt/Kommentaren */
@@ -2345,7 +2370,7 @@ async function route() {
     paint(seq, '<div class="wrap narrow"><div class="card"><h2>Das hat nicht geklappt</h2><p>' + esc(errText(e)) + '</p><div class="row"><button class="btn gold" data-act="reload">Nochmal</button><a class="btn ghost" href="#/logs">Log ansehen</a></div></div></div>');
     if (e && e.code !== "EC02") handleErr(e, "Seite laden");
   }
-  if (seq === S.seq) { const f = $("view"); try { f.focus({ preventScroll: true }); } catch (_) { /* egal */ } }
+  if (seq === S.seq && canFocus()) { const f = $("view"); try { f.focus({ preventScroll: true }); } catch (_) { /* egal */ } }
 }
 function go(h) { if (location.hash === h) route(); else location.hash = h; }
 
@@ -2988,7 +3013,7 @@ RENDER.gb = async (seq, name) => {
     return pfBox("gbfull", "Gästebuch", comp + '<div id="gbList">' + (items.length ? items.map((g) => gbHtml(g, pp.id)).join("") : emptyBox("Noch keine Einträge.")) + '</div><div id="gbMore">' +
       (list.length >= 30 ? '<button class="btn wide" data-act="gbMore" data-owner="' + esc(pp.id) + '" data-before="' + esc(list[list.length - 1].created_at) + '">Ältere Einträge</button>' : "") + "</div>", "", 0);
   });
-  if (p && /\?schreiben/.test(location.hash)) { const ta = $("gb-body"); if (ta) { ta.scrollIntoView({ block: "center" }); ta.focus(); } }
+  if (p && /\?schreiben/.test(location.hash)) { const ta = $("gb-body"); if (ta) { ta.scrollIntoView({ block: "center" }); if (canFocus()) ta.focus(); } }
   void ownerP;
 };
 ACT.gbMore = async (el) => {
@@ -3195,7 +3220,7 @@ FORM.msg = async (f, v) => {
   f.reset();
   $("msgBody").style.height = "";
   $("view").scrollTop = $("view").scrollHeight;
-  $("msgBody").focus();
+  if (canFocus()) $("msgBody").focus();
 };
 ACT.convMenu = async (el) => {
   const r = await dialog({ title: "Gespräch mit @" + el.dataset.user, buttons: [{ id: "del", label: "Gespräch löschen (nur für mich)", cls: "red" }, { id: "prof", label: "Profil ansehen", cls: "ghost" }, { id: "x", label: "Schließen", cls: "ghost" }] });
@@ -3690,7 +3715,7 @@ ACT.exportData = async () => {
   const data = await busy(() => API.exportMine());
   const name = "Kultnetz_" + S.me.username + "_" + new Date().toISOString().slice(0, 10) + ".json";
   const r = await saveText(JSON.stringify(data, null, 2), name, "application/json");
-  if (r === true) toast(IS_IOS && !STANDALONE ? "Gespeichert: Dateien-App → Downloads" : "Gespeichert");
+  if (r === true) toast(IS_IOS && !STANDALONE && !inClaudeFrame() ? "Gespeichert: Dateien-App → Downloads" : "Gespeichert");
   if (r) logger.info("Datenexport: " + name + (r === "dlg" ? " (zum Kopieren angezeigt)" : ""));
 };
 ACT.deleteAccount = async () => {
@@ -4083,6 +4108,7 @@ async function init() {
   await route();
   startLoops();
   registerSW();
+  if (inClaudeFrame()) claudeDownloads(0).then((d) => logger.debug("Speichern in Claude: " + (d ? "verfügbar" : "noch nicht/nicht verfügbar")));
   window.Kultnetz.ready = true;
   logger.info("Bereit in " + (Date.now() - S.started) + " ms");
 }
